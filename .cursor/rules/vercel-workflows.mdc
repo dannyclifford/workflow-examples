@@ -1,0 +1,70 @@
+---
+description: Instructions for writing Vercel Workflows (using "workflow" package)
+globs: ["**/*.ts", "**/*.tsx"]
+---
+
+# Vercel Workflows Rules
+
+When writing code involving Vercel Workflows (WDK), follow these rules:
+
+## 1. Directives are Mandatory
+*   **Workflows:** Must start with `"use workflow"` at the top of the function body.
+*   **Steps:** Must start with `"use step"` at the top of the function body.
+
+## 2. Function Restrictions
+*   **Workflow Functions (`"use workflow"`):**
+    *   Run in a **sandboxed environment**.
+    *   **CANNOT** access the file system, database, or use most Node.js APIs directly.
+    *   **MUST** delegate all side effects (DB calls, API requests) to **Step Functions**.
+    *   **CAN** use control flow (if/else, loops), `sleep()`, and wait for promises.
+    *   `Math.random()` and `Date` are patched to be deterministic; it is safe to use them.
+*   **Step Functions (`"use step"`):**
+    *   Run in the full Node.js runtime.
+    *   **CAN** use any npm package, database, or API.
+    *   Arguments and return values must be **JSON-serializable**.
+    *   **Do not** rely on side effects on arguments (pass-by-value). Return the modified data.
+
+## 3. Error Handling
+*   **Retryable Errors:** Steps retry automatically on error (default 3 times). To customize, throw `RetryableError`.
+*   **Fatal Errors:** To stop retries immediately (e.g., validation error), throw `FatalError`.
+
+## 4. Import Locations
+*   Core primitives (`sleep`, `createWebhook`, `FatalError`) come from `"workflow"`.
+*   Runtime triggering (`start`) comes from `"workflow/api"`.
+*   Next.js config helper comes from `"workflow/next"`.
+*   AI helpers come from `"@workflow/ai"`.
+
+## 5. Example Structure
+
+```typescript
+// workflows/my-workflow.ts
+import { sleep } from 'workflow';
+import { myStep } from './steps';
+
+export async function myWorkflow(input: string) {
+  "use workflow";
+  const result = await myStep(input);
+  await sleep("10s");
+  return result;
+}
+
+// workflows/steps.ts
+export async function myStep(input: string) {
+  "use step";
+  // Database or API calls here
+  return { processed: true };
+}
+
+// app/api/trigger/route.ts
+import { start } from 'workflow/api';
+import { myWorkflow } from '@/workflows/my-workflow';
+
+export async function POST() {
+  await start(myWorkflow, ["input-data"]);
+  return Response.json({ success: true });
+}
+```
+
+## 6. AI Agents (`DurableAgent`)
+*   Use `DurableAgent` from `"@workflow/ai/agent"` for long-running AI tasks.
+*   Tools passed to `DurableAgent` should often be **Step Functions** (`"use step"`) to ensure they are reliable and retried on failure.
